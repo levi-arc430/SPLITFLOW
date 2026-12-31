@@ -5,11 +5,11 @@ import {
   parseUnits,
   type Hash,
 } from "viem";
-import { ARC_TESTNET_RPC, USDC_ADDRESS, arcTestnet, usdcAbi } from "./arc";
+import { ARC_RPC, USDC_ADDRESS, arcMainnet, usdcAbi } from "./arc";
 
 const client = createPublicClient({
-  chain: arcTestnet,
-  transport: http(ARC_TESTNET_RPC),
+  chain: arcMainnet,
+  transport: http(ARC_RPC),
 });
 
 export async function verifyUsdcTransfer(input: {
@@ -17,13 +17,25 @@ export async function verifyUsdcTransfer(input: {
   from: string;
   to: string;
   amount: string;
+  createdAt: string;
 }) {
   if (!/^0x[a-fA-F0-9]{64}$/.test(input.txHash)) {
     throw new Error("Invalid transaction hash");
   }
 
   const hash = input.txHash as Hash;
-  const receipt = await client.getTransactionReceipt({ hash });
+  if ((await client.getChainId()) !== arcMainnet.id)
+    throw new Error("Wrong receipt network");
+  const receipt = await client.waitForTransactionReceipt({
+    hash,
+    timeout: 15000,
+  });
+  const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+  if (
+    !Number.isFinite(Date.parse(input.createdAt)) ||
+    Number(block.timestamp) * 1000 + 999 < Date.parse(input.createdAt)
+  )
+    throw new Error("Transfer predates this request");
 
   if (receipt.status !== "success") {
     throw new Error("Transaction failed");
@@ -76,5 +88,7 @@ export async function verifyUsdcTransfer(input: {
     }
   }
 
-  throw new Error("No matching USDC transfer was found in this Arc transaction");
+  throw new Error(
+    "No matching USDC transfer was found in this Arc transaction",
+  );
 }

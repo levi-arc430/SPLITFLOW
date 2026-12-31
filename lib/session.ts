@@ -1,8 +1,8 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { recoverMessageAddress } from "viem";
 import { parseAuthMessage } from "./auth-message";
 
-const COOKIE_NAME = "splitflow_session";
+const COOKIE_NAME = "splitflow_mainnet_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 type WalletSession = {
@@ -41,6 +41,7 @@ export async function getSessionAddress(): Promise<string | null> {
     if (!session.message || !session.signature) return null;
 
     const parsed = parseAuthMessage(session.message);
+    if (parsed.domain !== (await headers()).get("host")) return null;
     const recovered = await recoverMessageAddress({
       message: session.message,
       signature: session.signature,

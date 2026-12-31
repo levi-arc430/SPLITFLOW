@@ -6,7 +6,7 @@ import {
   type CreateViemAdapterFromProviderParams,
 } from "@circle-fin/adapter-viem-v2";
 import type { Connector } from "wagmi";
-import { ensureArcTestnet, type BrowserProvider } from "./wallet-network";
+import { ensureArcMainnet, type BrowserProvider } from "./wallet-network";
 
 const kit = new AppKit();
 
@@ -18,17 +18,23 @@ export type CircleSendResult = {
 
 export async function sendUsdcWithCircle(
   connector: Connector,
+  sender: string,
   recipient: string,
   amount: string,
 ): Promise<CircleSendResult> {
-  const provider = (await connector.getProvider()) as
-    CreateViemAdapterFromProviderParams["provider"];
+  const provider =
+    (await connector.getProvider()) as CreateViemAdapterFromProviderParams["provider"];
 
-  await ensureArcTestnet(provider as unknown as BrowserProvider);
+  await ensureArcMainnet(provider as unknown as BrowserProvider);
 
+  const accounts = (await (provider as unknown as BrowserProvider).request({
+    method: "eth_accounts",
+  })) as string[];
+  if (accounts[0]?.toLowerCase() !== sender.toLowerCase())
+    throw Error("Wallet changed. Reconnect the original account.");
   const adapter = await createViemAdapterFromProvider({ provider });
   const result = await kit.send({
-    from: { adapter, chain: "Arc_Testnet" },
+    from: { adapter, chain: "Arc" },
     to: recipient,
     amount,
     token: "USDC",

@@ -26,7 +26,10 @@ export async function POST(
 
     const rawWallet = body.wallet?.trim() || "";
     if (!isAddress(rawWallet)) {
-      return NextResponse.json({ error: "Enter a valid wallet address" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Enter a valid wallet address" },
+        { status: 400 },
+      );
     }
 
     const wallet = getAddress(rawWallet).toLowerCase();
@@ -35,7 +38,7 @@ export async function POST(
 
     const membership = await sql`
       SELECT role
-      FROM group_members
+      FROM sf_mainnet.group_members
       WHERE group_id = ${id} AND wallet_address = ${sessionWallet}
       LIMIT 1
     `;
@@ -53,27 +56,29 @@ export async function POST(
 
     const activeRound = await sql`
       SELECT 1
-      FROM settlement_rounds
+      FROM sf_mainnet.settlement_rounds
       WHERE group_id = ${id} AND status = 'open'
       LIMIT 1
     `;
 
     if (activeRound[0]) {
       return NextResponse.json(
-        { error: "Finish or cancel the active settlement before adding members" },
+        {
+          error: "Finish or cancel the active settlement before adding members",
+        },
         { status: 409 },
       );
     }
 
     const count = await sql`
       SELECT count(*)::int AS count
-      FROM group_members
+      FROM sf_mainnet.group_members
       WHERE group_id = ${id}
     `;
 
     const alreadyExists = await sql`
       SELECT id
-      FROM group_members
+      FROM sf_mainnet.group_members
       WHERE group_id = ${id} AND wallet_address = ${wallet}
       LIMIT 1
     `;
@@ -86,10 +91,10 @@ export async function POST(
     }
 
     const [member] = await sql`
-      INSERT INTO group_members (group_id, wallet_address, display_name, role)
+      INSERT INTO sf_mainnet.group_members (group_id, wallet_address, display_name, role)
       VALUES (${id}, ${wallet}, ${name}, 'member')
       ON CONFLICT (group_id, wallet_address)
-      DO UPDATE SET display_name = COALESCE(EXCLUDED.display_name, group_members.display_name)
+      DO UPDATE SET display_name = COALESCE(EXCLUDED.display_name, sf_mainnet.group_members.display_name)
       RETURNING id, wallet_address, display_name, role, created_at
     `;
 

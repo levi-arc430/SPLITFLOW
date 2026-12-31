@@ -1,10 +1,11 @@
+import "@fontsource-variable/dm-sans/index.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Providers from "./providers";
 
 export const metadata: Metadata = {
-  title: "SplitFlow — Group payments on Arc",
-  description: "Net shared expenses and settle USDC on Arc.",
+  title: "SplitFlow — Shared expenses",
+  description: "Track shared bills, see who owes what and settle up on Arc.",
   applicationName: "SplitFlow",
 };
 
@@ -12,8 +13,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0a0c10",
-  colorScheme: "dark",
+  themeColor: "#fafbf8",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

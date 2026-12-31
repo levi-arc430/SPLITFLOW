@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createPublicClient, http } from "viem";
-import { ARC_TESTNET_RPC, USDC_ADDRESS, arcTestnet, usdcAbi } from "../../../lib/arc";
+import { ARC_RPC, USDC_ADDRESS, arcMainnet, usdcAbi } from "../../../lib/arc";
 import { getSql } from "../../../lib/db";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export async function GET() {
     database: "error",
     arc: "error",
     usdc: "error",
-    chainId: arcTestnet.id,
+    chainId: arcMainnet.id,
   };
 
   try {
@@ -24,8 +24,8 @@ export async function GET() {
 
   try {
     const client = createPublicClient({
-      chain: arcTestnet,
-      transport: http(ARC_TESTNET_RPC),
+      chain: arcMainnet,
+      transport: http(ARC_RPC),
     });
 
     const [chainId, decimals] = await Promise.all([
@@ -37,7 +37,7 @@ export async function GET() {
       }),
     ]);
 
-    if (chainId === arcTestnet.id) result.arc = "ok";
+    if (chainId === arcMainnet.id) result.arc = "ok";
     if (decimals === 6) result.usdc = "ok";
   } catch {
     // Keep the public response intentionally generic.
