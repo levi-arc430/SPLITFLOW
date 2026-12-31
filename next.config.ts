@@ -12,6 +12,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
+  experimental: { cpus: 2 },
   poweredByHeader: false,
   async headers() {
     return [

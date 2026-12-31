@@ -8,7 +8,10 @@ export async function GET(
 ) {
   const { token } = await context.params;
   if (!isUuid(token)) {
-    return NextResponse.json({ error: "Payment request not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Payment request not found" },
+      { status: 404 },
+    );
   }
   try {
     const sql = await getSql();
@@ -20,19 +23,22 @@ export async function GET(
            e.group_id, g.name AS group_name,
            EXISTS (
              SELECT 1
-             FROM settlement_round_splits srs
-             JOIN settlement_rounds sr ON sr.id = srs.round_id
+             FROM sf_mainnet.settlement_round_splits srs
+             JOIN sf_mainnet.settlement_rounds sr ON sr.id = srs.round_id
              WHERE srs.split_id = es.id AND sr.status = 'open'
            ) AS locked_by_settlement
-    FROM expense_splits es
-    JOIN expenses e ON e.id = es.expense_id
-    JOIN groups g ON g.id = e.group_id
+    FROM sf_mainnet.expense_splits es
+    JOIN sf_mainnet.expenses e ON e.id = es.expense_id
+    JOIN sf_mainnet.groups g ON g.id = e.group_id
     WHERE es.payment_token = ${token}
     LIMIT 1
   `;
 
     if (!rows[0]) {
-      return NextResponse.json({ error: "Payment request not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Payment request not found" },
+        { status: 404 },
+      );
     }
 
     return NextResponse.json({ payment: rows[0] });

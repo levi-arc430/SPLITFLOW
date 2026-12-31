@@ -6,6 +6,7 @@ export function createAuthChallenge(address: string, domain: string) {
 
   const message = [
     "SplitFlow wallet sign-in",
+    "Network: Arc Mainnet (5042)",
     "Wallet: " + address.toLowerCase(),
     "Domain: " + domain,
     "Nonce: " + nonce,
@@ -22,7 +23,7 @@ export function parseAuthMessage(message: string) {
   const expires = message.match(/^Expires: (.+)$/m)?.[1];
 
   if (
-    !message.startsWith("SplitFlow wallet sign-in") ||
+    !message.startsWith("SplitFlow wallet sign-in\nNetwork: Arc Mainnet (5042)\n") ||
     !wallet ||
     !domain ||
     !nonce ||

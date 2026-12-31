@@ -8,7 +8,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const wallet = await getSessionAddress();
-  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!wallet)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
   if (!isUuid(id)) {
@@ -18,8 +19,8 @@ export async function GET(
 
   const membership = await sql`
     SELECT g.id, g.name, g.created_by, g.created_at, gm.role AS viewer_role
-    FROM groups g
-    JOIN group_members gm ON gm.group_id = g.id
+    FROM sf_mainnet.groups g
+    JOIN sf_mainnet.group_members gm ON gm.group_id = g.id
     WHERE g.id = ${id} AND gm.wallet_address = ${wallet}
     LIMIT 1
   `;
@@ -28,51 +29,52 @@ export async function GET(
     return NextResponse.json({ error: "Group not found" }, { status: 404 });
   }
 
-  const [members, expenses, splits, transactions, rounds, transfers] = await Promise.all([
-    sql`
+  const [members, expenses, splits, transactions, rounds, transfers] =
+    await Promise.all([
+      sql`
       SELECT id, wallet_address, display_name, role, created_at
-      FROM group_members WHERE group_id = ${id}
+      FROM sf_mainnet.group_members WHERE group_id = ${id}
       ORDER BY created_at
     `,
-    sql`
+      sql`
       SELECT id, description, amount_usdc::text, paid_by, split_type, created_by, created_at
-      FROM expenses WHERE group_id = ${id}
+      FROM sf_mainnet.expenses WHERE group_id = ${id}
       ORDER BY created_at DESC
     `,
-    sql`
+      sql`
       SELECT es.id, es.expense_id, es.wallet_address, es.amount_usdc::text,
              es.status, es.payment_token, es.settled_tx_hash,
              EXISTS (
                SELECT 1
-               FROM settlement_round_splits srs
-               JOIN settlement_rounds sr ON sr.id = srs.round_id
+               FROM sf_mainnet.settlement_round_splits srs
+               JOIN sf_mainnet.settlement_rounds sr ON sr.id = srs.round_id
                WHERE srs.split_id = es.id AND sr.status = 'open'
              ) AS locked_by_settlement
-      FROM expense_splits es
-      JOIN expenses e ON e.id = es.expense_id
+      FROM sf_mainnet.expense_splits es
+      JOIN sf_mainnet.expenses e ON e.id = es.expense_id
       WHERE e.group_id = ${id}
       ORDER BY es.created_at
     `,
-    sql`
+      sql`
       SELECT id, expense_id, payment_token, settlement_transfer_id, from_wallet,
              to_wallet, amount_usdc::text, tx_hash, status, created_at
-      FROM transactions WHERE group_id = ${id}
+      FROM sf_mainnet.transactions WHERE group_id = ${id}
       ORDER BY created_at DESC LIMIT 100
     `,
-    sql`
+      sql`
       SELECT id, status, created_by, created_at, completed_at
-      FROM settlement_rounds WHERE group_id = ${id}
+      FROM sf_mainnet.settlement_rounds WHERE group_id = ${id}
       ORDER BY created_at DESC LIMIT 5
     `,
-    sql`
+      sql`
       SELECT st.id, st.round_id, st.from_wallet, st.to_wallet,
              st.amount_usdc::text, st.status, st.tx_hash
-      FROM settlement_transfers st
-      JOIN settlement_rounds sr ON sr.id = st.round_id
+      FROM sf_mainnet.settlement_transfers st
+      JOIN sf_mainnet.settlement_rounds sr ON sr.id = st.round_id
       WHERE sr.group_id = ${id}
       ORDER BY st.created_at
     `,
-  ]);
+    ]);
 
   return NextResponse.json({
     group: {
@@ -91,13 +93,13 @@ export async function GET(
   });
 }
 
-
 export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const wallet = await getSessionAddress();
-  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!wallet)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
   if (!isUuid(id)) {
@@ -108,7 +110,7 @@ export async function DELETE(
     const sql = await getSql();
     const group = await sql`
       SELECT id, created_by
-      FROM groups
+      FROM sf_mainnet.groups
       WHERE id = ${id}
       LIMIT 1
     `;
@@ -124,7 +126,16 @@ export async function DELETE(
       );
     }
 
-    await sql`DELETE FROM groups WHERE id = ${id}`;
+    if (
+      (
+        await sql`SELECT 1 FROM sf_mainnet.expenses WHERE group_id=${id} LIMIT 1`
+      ).length
+    )
+      return NextResponse.json(
+        { error: "Only empty shared groups can be deleted" },
+        { status: 409 },
+      );
+    await sql`DELETE FROM sf_mainnet.groups WHERE id = ${id}`;
     return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json(

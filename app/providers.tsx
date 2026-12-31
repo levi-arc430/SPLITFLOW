@@ -3,11 +3,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createConfig, http, WagmiProvider } from "wagmi";
 import { useState } from "react";
-import { arcTestnet } from "../lib/arc";
+import { arcMainnet } from "../lib/arc";
 
 const config = createConfig({
-  chains: [arcTestnet],
-  transports: { [arcTestnet.id]: http() },
+  chains: [arcMainnet],
+  transports: { [arcMainnet.id]: http() },
   multiInjectedProviderDiscovery: true,
   ssr: true,
 });

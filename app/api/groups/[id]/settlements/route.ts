@@ -5,17 +5,17 @@ import { getSessionAddress } from "../../../../../lib/session";
 import {
   buildNetBalances,
   optimizeSettlements,
-  type AppliedTransfer,
   type Obligation,
 } from "../../../../../lib/settlement";
 import { isUuid, safeServerMessage } from "../../../../../lib/validation";
 
 export async function POST(
-  request: NextRequest,
+  _request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   const wallet = await getSessionAddress();
-  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!wallet)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const { id } = await context.params;
@@ -23,11 +23,10 @@ export async function POST(
       return NextResponse.json({ error: "Group not found" }, { status: 404 });
     }
 
-    const recalculate = new URL(request.url).searchParams.get("recalculate") === "1";
     const sql = await getSql();
 
     const membership = await sql`
-      SELECT 1 FROM group_members
+      SELECT 1 FROM sf_mainnet.group_members
       WHERE group_id = ${id} AND wallet_address = ${wallet}
       LIMIT 1
     `;
@@ -37,16 +36,16 @@ export async function POST(
 
     const existing = await sql`
       SELECT id, status, created_at
-      FROM settlement_rounds
+      FROM sf_mainnet.settlement_rounds
       WHERE group_id = ${id} AND status = 'open'
       ORDER BY created_at DESC LIMIT 1
     `;
 
-    if (existing[0] && !recalculate) {
+    if (existing[0]) {
       const transfers = await sql`
         SELECT id, round_id, from_wallet, to_wallet, amount_usdc::text,
                status, tx_hash
-        FROM settlement_transfers
+        FROM sf_mainnet.settlement_transfers
         WHERE round_id = ${existing[0].id}
         ORDER BY created_at
       `;
@@ -57,19 +56,11 @@ export async function POST(
       });
     }
 
-    if (existing[0] && recalculate) {
-      await sql`
-        UPDATE settlement_rounds
-        SET status = 'cancelled'
-        WHERE id = ${existing[0].id} AND status = 'open'
-      `;
-    }
-
     const pending = await sql`
       SELECT es.id AS split_id, es.wallet_address AS debtor,
              es.amount_usdc::text, e.paid_by AS creditor
-      FROM expense_splits es
-      JOIN expenses e ON e.id = es.expense_id
+      FROM sf_mainnet.expense_splits es
+      JOIN sf_mainnet.expenses e ON e.id = es.expense_id
       WHERE e.group_id = ${id}
         AND es.status = 'pending'
         AND es.amount_usdc > 0
@@ -77,18 +68,11 @@ export async function POST(
     `;
 
     if (!pending.length) {
-      return NextResponse.json({ error: "This group is already settled" }, { status: 400 });
+      return NextResponse.json(
+        { error: "This group is already settled" },
+        { status: 400 },
+      );
     }
-
-    const previouslyPaid = await sql`
-      SELECT st.from_wallet, st.to_wallet, st.amount_usdc::text
-      FROM settlement_transfers st
-      JOIN settlement_rounds sr ON sr.id = st.round_id
-      WHERE sr.group_id = ${id}
-        AND sr.status = 'cancelled'
-        AND st.status = 'paid'
-      ORDER BY st.created_at
-    `;
 
     const obligations: Obligation[] = pending.map((row) => ({
       debtor: String(row.debtor),
@@ -96,25 +80,14 @@ export async function POST(
       units: parseUnits(String(row.amount_usdc), 6),
     }));
 
-    const appliedTransfers: AppliedTransfer[] = previouslyPaid.map((row) => ({
-      from: String(row.from_wallet),
-      to: String(row.to_wallet),
-      units: parseUnits(String(row.amount_usdc), 6),
-    }));
-
-    const balances = buildNetBalances(obligations, appliedTransfers);
+    const balances = buildNetBalances(obligations);
     const optimized = optimizeSettlements(balances);
 
     if (!optimized.length) {
       await sql`
-        UPDATE expense_splits
+        UPDATE sf_mainnet.expense_splits
         SET status = 'paid'
-        WHERE id IN (
-          SELECT es.id
-          FROM expense_splits es
-          JOIN expenses e ON e.id = es.expense_id
-          WHERE e.group_id = ${id} AND es.status = 'pending'
-        )
+        WHERE id = ANY(${pending.map((row) => String(row.split_id))}::uuid[]) AND status='pending'
       `;
 
       return NextResponse.json({
@@ -123,48 +96,37 @@ export async function POST(
         originalPaymentCount: pending.length,
         optimizedPaymentCount: 0,
         transactionsSaved: pending.length,
-        recalculated: recalculate,
       });
     }
 
-    const [round] = await sql`
-      INSERT INTO settlement_rounds (group_id, created_by)
-      VALUES (${id}, ${wallet})
-      RETURNING id, group_id, status, created_by, created_at
-    `;
-
-    for (const row of pending) {
-      await sql`
-        INSERT INTO settlement_round_splits (round_id, split_id)
-        VALUES (${round.id}, ${row.split_id})
-        ON CONFLICT DO NOTHING
-      `;
-    }
-
-    const transfers = [];
-    for (const transfer of optimized) {
-      const [created] = await sql`
-        INSERT INTO settlement_transfers (
-          round_id, from_wallet, to_wallet, amount_usdc
-        )
-        VALUES (
-          ${round.id}, ${transfer.from.toLowerCase()},
-          ${transfer.to.toLowerCase()}, ${formatUnits(transfer.units, 6)}
-        )
-        RETURNING id, round_id, from_wallet, to_wallet,
-                  amount_usdc::text, status, tx_hash
-      `;
-      transfers.push(created);
-    }
-
-    return NextResponse.json({
-      round,
-      transfers,
-      originalPaymentCount: pending.length,
-      optimizedPaymentCount: transfers.length,
-      transactionsSaved: Math.max(0, pending.length - transfers.length),
-      recalculated: recalculate,
-    }, { status: 201 });
+    // Keep transfer IDs stable once a plan is open. An interrupted write
+    // must never publish a partial list of obligations.
+    const roundId = crypto.randomUUID();
+    const [[round], , ...rows] = await sql.transaction([
+      sql`INSERT INTO sf_mainnet.settlement_rounds (id,group_id,created_by)
+          VALUES (${roundId},${id},${wallet})
+          RETURNING id, group_id, status, created_by, created_at`,
+      sql`INSERT INTO sf_mainnet.settlement_round_splits (round_id,split_id)
+          SELECT ${roundId}, unnest(${pending.map((row) => String(row.split_id))}::uuid[])`,
+      ...optimized.map(
+        (t) => sql`
+          INSERT INTO sf_mainnet.settlement_transfers
+            (round_id, from_wallet, to_wallet, amount_usdc)
+          VALUES (${roundId}, ${t.from}, ${t.to}, ${formatUnits(t.units, 6)})
+          RETURNING id, round_id, from_wallet, to_wallet, amount_usdc::text,status,tx_hash`,
+      ),
+    ]);
+    const transfers = rows.flat();
+    return NextResponse.json(
+      {
+        round,
+        transfers,
+        originalPaymentCount: pending.length,
+        optimizedPaymentCount: transfers.length,
+        transactionsSaved: Math.max(0, pending.length - transfers.length),
+      },
+      { status: 201 },
+    );
   } catch (error) {
     return NextResponse.json(
       { error: safeServerMessage(error, "Unable to create settlement plan") },
@@ -178,7 +140,8 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   const wallet = await getSessionAddress();
-  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!wallet)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
   if (!isUuid(id)) {
@@ -188,7 +151,7 @@ export async function DELETE(
   const sql = await getSql();
 
   const membership = await sql`
-    SELECT 1 FROM group_members
+    SELECT 1 FROM sf_mainnet.group_members
     WHERE group_id = ${id} AND wallet_address = ${wallet}
     LIMIT 1
   `;
@@ -197,7 +160,7 @@ export async function DELETE(
   }
 
   const rounds = await sql`
-    SELECT id FROM settlement_rounds
+    SELECT id FROM sf_mainnet.settlement_rounds
     WHERE group_id = ${id} AND status = 'open'
     ORDER BY created_at DESC LIMIT 1
   `;
@@ -205,18 +168,16 @@ export async function DELETE(
     return NextResponse.json({ ok: true });
   }
 
-  const paid = await sql`
-    SELECT count(*)::int AS count
-    FROM settlement_transfers
-    WHERE round_id = ${rounds[0].id} AND status = 'paid'
+  const removed = await sql`
+    DELETE FROM sf_mainnet.settlement_rounds sr
+    WHERE sr.id=${rounds[0].id} AND sr.status='open'
+      AND NOT EXISTS (SELECT 1 FROM sf_mainnet.settlement_transfers st WHERE st.round_id=sr.id AND st.status='paid')
+    RETURNING id
   `;
-  if (Number(paid[0]?.count || 0) > 0) {
+  if (!removed.length)
     return NextResponse.json(
-      { error: "This settlement has started. Recalculate the remaining balance instead." },
+      { error: "This plan has started. Finish the remaining payments." },
       { status: 409 },
     );
-  }
-
-  await sql`DELETE FROM settlement_rounds WHERE id = ${rounds[0].id}`;
   return NextResponse.json({ ok: true });
 }

@@ -1,132 +1,44 @@
 # SplitFlow
 
-SplitFlow is a non-custodial group expense and settlement app built for USDC on Arc.
+Split shared expenses, check balances and settle with friends. A wallet is optional for everyday bookkeeping.
 
-**Live app:** https://splitflow-opal.vercel.app
+## Choose a workspace
 
-## Why SplitFlow
+- **Demo** opens on first visit. Try a split or payment record using temporary sample groups. Demo groups cannot send funds.
+- **On device** starts with **New group**. Enter names and choose INR, USD or USDC. Select who paid and who participated, divide a bill equally or enter exact amounts, edit mistakes and track full or partial repayments. Use **Manage group** to add members, share balances or export CSV. Records live in this browser’s local storage. Clearing site data removes those records. A separate wallet browser has separate storage.
+- **Shared** opens from **Connect wallet** after signing in. Shared groups use member wallet addresses, server storage and USDC. Send a payment link from an expense or create a group settlement plan. Share links privately because anyone with a link can see the request details. Individual links pause while a plan is open. A started plan keeps its transfer IDs and shows only remaining transfers.
 
-Most shared-expense apps calculate who owes what, but the actual payment still happens somewhere else. SplitFlow connects the accounting layer to real USDC settlement on Arc.
+Each group uses one currency. Overview totals are calculated separately for each currency. No exchange rates are applied. Equal splits allocate any last paise, cents or micro-USDC in member order. Group balances use net positions, so someone may settle with a different member from the original payer.
 
-The core differentiator is **Net Settlement**: instead of asking every member to pay every individual debt, SplitFlow calculates each wallet's final net position and reduces the group to a smaller set of transfers.
+## Payments
 
-Example:
+**Record payment** logs an external payment. It never initiates a UPI or bank transfer.
 
-- A owes B 30 USDC
-- B owes C 20 USDC
-- C owes A 10 USDC
+**Pay full balance on Arc** and shared payment requests use real USDC. Review the recipient’s full address, amount and network before approving in your wallet. Leave USDC for gas. If confirmation is interrupted, check wallet history and the explorer before retrying. When a hash is available the app saves it in this browser for verification retries.
 
-Net positions:
+- [Arc Mainnet](https://docs.arc.io/arc/references/rpc-endpoints) uses chain ID 5042 and https://rpc.mainnet.arc.io.
+- [USDC](https://docs.arc.io/arc/references/contract-addresses) uses the six-decimal ERC-20 interface at `0x3600000000000000000000000000000000000000`. Native USDC uses 18 decimals.
+- Circle App Kit sends wallet-to-wallet. No application contract deployment is needed. The Solidity file is an experimental reference.
+- The client checks local receipts. The server checks shared receipts against sender, recipient, amount, network, status and request time. The shared database enforces unique transaction hashes.
+- Mainnet uses its own session cookie, local storage keys and PostgreSQL schema, `sf_mainnet`. Legacy testnet requests, groups and signed sessions are intentionally excluded. Existing testnet data stays untouched.
 
-- A: -20
-- B: +10
-- C: +10
+## Run locally
 
-Optimized settlement:
+Use Node.js 22 or newer.
 
-- A → B 10
-- A → C 10
-
-## Demo flow
-
-1. Connect an EVM wallet.
-2. Sign the free wallet-auth message.
-3. Create a group and add at least one other wallet.
-4. Add an expense with an equal or custom USDC split.
-5. Copy a member's payment link and settle it from that wallet.
-6. Create a Net Settlement plan to reduce multiple outstanding debts.
-7. Pay the optimized transfers.
-8. Open Verified Arc Activity to inspect confirmed transactions on ArcScan.
-9. If a settlement is only partially completed, use **Recalculate remaining**. SplitFlow preserves confirmed transfers and creates a new plan without charging anyone twice.
-
-## Current features
-
-- EVM wallet connection with mobile MetaMask handoff
-- Wallet-signature authentication
-- Owner/member group permissions
-- Add members after group creation
-- Equal and custom USDC expense splits
-- Search and filter expenses
-- Delete incorrect unpaid expenses
-- Shareable payment links
-- Circle App Kit USDC transfers on Arc Testnet
-- Exact bigint micro-USDC accounting
-- Net Settlement optimization
-- Partial-settlement recovery
-- One active settlement plan per group
-- Onchain transfer verification before marking anything paid
-- Arc transaction-hash replay protection
-- Verified transaction history
-- CSV expense export
-- Responsive desktop/mobile UI
-
-## Settlement safety
-
-SplitFlow does not trust the browser's claim that a payment succeeded. The server fetches the Arc transaction receipt and confirms the expected sender, recipient and exact USDC amount before updating payment state.
-
-A transaction hash is unique in the database, so one Arc transaction cannot be reused to satisfy multiple SplitFlow obligations.
-
-## Architecture
-
-- **Frontend:** Next.js App Router, React, TypeScript
-- **Wallet:** wagmi, viem
-- **Payments:** Circle App Kit
-- **Network:** Arc Testnet
-- **Database:** Neon Postgres
-- **State/data:** TanStack Query
-- **CI:** GitHub Actions
-- **Hosting:** Vercel
-
-### Settlement path
-
-```
-Group expenses
-      ↓
-Exact USDC split balances
-      ↓
-Net Settlement optimizer
-      ↓
-Connected wallet → Circle App Kit → Arc
-      ↓
-Arc receipt + USDC transfer verification
-      ↓
-SplitFlow marks the obligation paid
-```
-
-## Smart Settlement implementation
-
-Amounts are handled as integer micro-USDC units rather than floating-point values.
-
-For small groups, SplitFlow searches for a settlement plan with a minimum number of transfers. Larger groups use a deterministic greedy fallback to keep runtime bounded.
-
-When a plan is only partially paid, confirmed optimized transfers are applied to the group's remaining net balances before a replacement plan is generated.
-
-## Contract note
-
-`contracts/SplitFlowSettlement.sol` is an experimental reference for a future contract-based batching architecture. The current MVP intentionally settles wallet-to-wallet through Circle App Kit and verifies the resulting Arc transactions onchain. The production runtime does **not** depend on the Solidity contract.
-
-## Local development
-
-```bash
-npm install
-cp .env.example .env.local
-npm run typecheck
-npm test
-npm run build
+```sh
+npm ci
 npm run dev
 ```
 
-Set a Postgres connection string in `DATABASE_URL` (or `POSTGRES_URL` / `NEON_DATABASE_URL`).
+Open http://localhost:3000. For shared groups and payment links, set a Neon Postgres connection in `DATABASE_URL` in `.env.local` or your hosting environment. The database role must be able to create the schema and tables. The app initializes them through `lib/db.ts`. Store credentials only on the server.
 
-## CI gates
+## Before releasing
 
-Every push to `main` runs:
+```sh
+npm run typecheck
+npm test
+npm run build
+```
 
-- TypeScript validation
-- settlement unit tests
-- production Next.js build
-
-## Network
-
-- Arc Testnet chain ID: `5042002`
-- USDC: `0x3600000000000000000000000000000000000000`
+Check `/api/health` on the target deployment. It reports database access, the Arc chain ID and USDC decimals separately and returns 503 if any check fails. Local expense tracking works independently. Use separate databases for previews and production. Verify the shared payment lifecycle in a controlled environment before accepting real payments. Automated tests do not transfer funds or constitute a security audit.

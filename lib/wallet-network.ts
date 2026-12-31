@@ -2,8 +2,8 @@
 
 import {
   ARC_EXPLORER,
-  ARC_TESTNET_CHAIN_HEX,
-  ARC_TESTNET_RPC,
+  ARC_CHAIN_HEX,
+  ARC_RPC,
 } from "./arc";
 
 export type BrowserProvider = {
@@ -38,11 +38,11 @@ export function getInjectedProvider(): BrowserProvider | null {
   return providers.find((provider) => provider.isMetaMask) ?? root;
 }
 
-export async function ensureArcTestnet(provider: BrowserProvider) {
+export async function ensureArcMainnet(provider: BrowserProvider) {
   const current = await provider.request({ method: "eth_chainId" });
   if (
     typeof current === "string" &&
-    current.toLowerCase() === ARC_TESTNET_CHAIN_HEX
+    current.toLowerCase() === ARC_CHAIN_HEX
   ) {
     return;
   }
@@ -50,7 +50,7 @@ export async function ensureArcTestnet(provider: BrowserProvider) {
   try {
     await provider.request({
       method: "wallet_switchEthereumChain",
-      params: [{ chainId: ARC_TESTNET_CHAIN_HEX }],
+      params: [{ chainId: ARC_CHAIN_HEX }],
     });
   } catch (error) {
     if (providerErrorCode(error) !== 4902) throw error;
@@ -59,14 +59,14 @@ export async function ensureArcTestnet(provider: BrowserProvider) {
       method: "wallet_addEthereumChain",
       params: [
         {
-          chainId: ARC_TESTNET_CHAIN_HEX,
-          chainName: "Arc Testnet",
+          chainId: ARC_CHAIN_HEX,
+          chainName: "Arc Mainnet",
           nativeCurrency: {
             name: "USDC",
             symbol: "USDC",
             decimals: 18,
           },
-          rpcUrls: [ARC_TESTNET_RPC],
+          rpcUrls: [ARC_RPC],
           blockExplorerUrls: [ARC_EXPLORER],
         },
       ],
@@ -74,7 +74,7 @@ export async function ensureArcTestnet(provider: BrowserProvider) {
 
     await provider.request({
       method: "wallet_switchEthereumChain",
-      params: [{ chainId: ARC_TESTNET_CHAIN_HEX }],
+      params: [{ chainId: ARC_CHAIN_HEX }],
     });
   }
 
@@ -84,7 +84,7 @@ export async function ensureArcTestnet(provider: BrowserProvider) {
     const selected = await provider.request({ method: "eth_chainId" });
     if (
       typeof selected === "string" &&
-      selected.toLowerCase() === ARC_TESTNET_CHAIN_HEX
+      selected.toLowerCase() === ARC_CHAIN_HEX
     ) {
       return;
     }
@@ -92,7 +92,7 @@ export async function ensureArcTestnet(provider: BrowserProvider) {
   }
 
   throw new Error(
-    "Your wallet did not switch to Arc Testnet. Open the wallet network menu, select Arc Testnet, then retry.",
+    "Your wallet did not switch to Arc Mainnet. Open the wallet network menu, select Arc Mainnet, then retry.",
   );
 }
 
