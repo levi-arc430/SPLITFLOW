@@ -105,3 +105,31 @@ test("mainnet uses chain 5042 and switches off testnet before sending", async ()
     }),
   );
 });
+
+import { localRequestId, outstandingMove, paymentKey } from "../lib/pending";
+test("pending USDC is recoverable after other payments and a change of expenses", () => {
+  const g = samples(Date.now())[0];
+  const key = paymentKey(localRequestId(g.id));
+  const storage = {
+    getItem: (k: string) =>
+      k === key
+        ? JSON.stringify({
+            amount: "1.000009",
+            member: g.people[1].id,
+            hash: "0x" + "a".repeat(64),
+          })
+        : null,
+  };
+  const original = outstandingMove(g, storage);
+  assert.equal(original?.units, 1000009n);
+  g.bills = [];
+  g.payments.push({
+    id: "manual",
+    from: "me",
+    to: g.people[2].id,
+    date: "",
+    amount: "10.00",
+  });
+  assert.deepEqual(outstandingMove(g, storage), original);
+  assert.equal(outstandingMove({ ...g, id: "other" }, storage), null);
+});

@@ -6,6 +6,7 @@ import { isAddress, zeroAddress } from "viem";
 import { ARC_EXPLORER, ARC_CHAIN_ID, USDC_ADDRESS, usdcAbi } from "../lib/arc";
 import { api, decimal, short, units } from "../lib/ledger";
 import { metaMaskDappUrl, isMobileBrowser } from "../lib/mobile-wallet";
+import { paymentKey, type SubmittedTransfer } from "../lib/pending";
 import { verifyUsdcTransfer } from "../lib/verify-transfer";
 
 export function WalletControl() {
@@ -93,6 +94,7 @@ export function Explorer({ hash }: { hash: string }) {
 
 export function Payment({
   requestId,
+  member,
   from,
   to,
   amount,
@@ -103,6 +105,7 @@ export function Payment({
 }: {
   onBusy?: (busy: boolean) => void;
   requestId: string;
+  member?: string;
   from?: string;
   to?: string;
   amount: string;
@@ -115,13 +118,8 @@ export function Payment({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [confirmed, setConfirmed] = useState(false);
-  const [pending, setPending] = useState<{
-    hash: string;
-    to: string;
-    from: string;
-    date: string;
-  } | null>(null);
-  const key = "splitflow:5042:" + requestId;
+  const [pending, setPending] = useState<SubmittedTransfer | null>(null);
+  const key = paymentKey(requestId);
   useEffect(() => {
     setPending(null);
     setConfirmed(false);
@@ -199,16 +197,18 @@ export function Payment({
           throw Error(
             "No hash returned. Check wallet history before retrying.",
           );
-        record = { hash, to: recipient, from: sender, date };
+        record = { hash, to: recipient, from: sender, date, member, amount };
         setPending(record);
         localStorage.setItem(key, JSON.stringify(record));
       }
+      if (!from && (member !== record.member || record.amount !== amount))
+        throw Error("Reopen Settle up to verify the original payment.");
       if (!from)
         await verifyUsdcTransfer({
           txHash: record.hash,
           from: record.from,
           to: record.to,
-          amount,
+          amount: record.amount,
           createdAt: record.date,
         });
       await complete(record.hash);
@@ -235,6 +235,7 @@ export function Payment({
       {pending ? (
         <>
           <p>Transaction submitted</p>
+          <code>{pending.to}</code>
           <Explorer hash={pending.hash} />
           <button className="primary" disabled={busy} onClick={pay}>
             {busy ? "Checking…" : "Retry verification"}

@@ -61,6 +61,7 @@ import {
 } from "../lib/ledger";
 import type { GroupDetail, GroupSummary } from "../lib/types";
 import { Modal, PeopleForm, ExpenseForm } from "./Forms";
+import { localRequestId, outstandingMove } from "../lib/pending";
 import { WalletControl, Payment, Explorer } from "./Payment";
 
 const tabs = ["Overview", "Groups", "Activity"],
@@ -925,7 +926,16 @@ export default function SplitFlowApp() {
                       void act(async () => {
                         if (cloud)
                           await update("groups/" + selected.id, null, "DELETE");
-                        else store(books.filter((g) => g.id !== selected.id));
+                        else {
+                          if (
+                            !sample &&
+                            outstandingMove(selected, localStorage)
+                          )
+                            throw Error(
+                              "Verify the pending transfer in Settle up before deleting this group.",
+                            );
+                          store(books.filter((g) => g.id !== selected.id));
+                        }
                         nav(0);
                       });
                   }}
@@ -1045,6 +1055,36 @@ export default function SplitFlowApp() {
               {scope.map((g) => {
                 const plan = activePlan(g),
                   steps = moves(g);
+                if (mode === "local" && g.currency === "USDC") {
+                  try {
+                    const original = outstandingMove(g, localStorage);
+                    if (original)
+                      return (
+                        <section key={g.id} className="plan stack">
+                          <strong>{g.name} · Pending transfer</strong>
+                          <p>
+                            Verify the previous payment of{" "}
+                            {decimal(original.units, "USDC")} USDC to{" "}
+                            {name(g, original.to)} before settling the remaining
+                            balance.
+                          </p>
+                          <button
+                            className="primary"
+                            onClick={() => open("send", g, undefined, original)}
+                          >
+                            Review submitted transfer
+                          </button>
+                        </section>
+                      );
+                  } catch {
+                    return (
+                      <p key={g.id} role="alert">
+                        Cannot read pending payments for {g.name}. Check your
+                        wallet history and browser storage.
+                      </p>
+                    );
+                  }
+                }
                 const path = "groups/" + g.id + "/settlements";
                 return (
                   <section className="stack plan" key={g.id}>
@@ -1206,15 +1246,8 @@ export default function SplitFlowApp() {
             move.from === me && (
               <Payment
                 onBusy={setPaying}
-                requestId={
-                  move.transferId ||
-                  [
-                    selected.id,
-                    move.to,
-                    move.units,
-                    selected.payments.length,
-                  ].join("-")
-                }
+                requestId={move.transferId || localRequestId(selected.id)}
+                member={cloud ? undefined : move.to}
                 from={cloud ? me : undefined}
                 to={cloud ? move.to : undefined}
                 amount={decimal(move.units, "USDC")}
@@ -1243,7 +1276,11 @@ export default function SplitFlowApp() {
                       "settlements/" + move.transferId + "/confirm",
                       { txHash: hash },
                     );
-                  else
+                  else if (
+                    !selected.payments.some(
+                      (p) => p.hash?.toLowerCase() === hash.toLowerCase(),
+                    )
+                  )
                     replace({
                       ...selected,
                       payments: [
